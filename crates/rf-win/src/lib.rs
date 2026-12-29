@@ -227,6 +227,8 @@ pub mod workfit;
 pub(crate) static TEST_QUIET: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 #[cfg(windows)]
+pub use windows::Win32::Foundation::RECT;
+#[cfg(windows)]
 pub use drives::{Drive, DriveKind, list_drives};
 #[cfg(windows)]
 pub use known::{KnownFolder, known_folders};

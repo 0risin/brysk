@@ -507,6 +507,7 @@ pub fn main() {
     // the id Velopack gives the Start menu / taskbar shortcuts: a pin survives updates
     rf_win::window::set_app_id(installer::APP_ID);
     install_panic_log();
+    #[cfg(not(windows))]
     if std::env::var_os("RUSTYFILES_WINDOW_DUMP").is_some() {
         std::thread::spawn(|| {
             std::thread::sleep(std::time::Duration::from_secs(4));

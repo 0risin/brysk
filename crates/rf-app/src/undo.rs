@@ -234,7 +234,16 @@ fn undo_op(op: UndoOp, cx: &mut App) {
             crate::status_center::start(cx, format!("{} {}", t!("Geri dönüşüm kutusundan geri yükleniyor:"), crate::i18n::items(n)), move |_| {
                 // Directly by path: the Finder's Trash cannot be listed without Full Disk
                 // Access, but a known path can be moved back.
+                #[cfg(not(windows))]
                 rf_win::recycle::restore_pairs(&pairs)?;
+                // The Recycle Bin restores its own listed items.
+                #[cfg(windows)]
+                {
+                    let wanted: Vec<String> = pairs.iter().map(|(_, bin)| bin.to_string_lossy().to_lowercase()).collect();
+                    let items: Vec<_> = rf_win::recycle::list()?.into_iter().filter(|it| wanted.contains(&it.parsing_path.to_lowercase())).collect();
+                    anyhow::ensure!(!items.is_empty(), t!("öğeler geri dönüşüm kutusunda bulunamadı"));
+                    rf_win::recycle::restore(&items)?;
+                }
                 Ok(true)
             });
         }
