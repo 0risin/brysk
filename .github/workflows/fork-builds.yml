@@ -1,0 +1,53 @@
+name: Fork builds
+
+on:
+  push:
+    branches: [ffffinder-canvas]
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+      - name: Release build
+        run: cargo build --release -p rf-app -p rf-dialog -p rf-shellguard
+      - uses: actions/upload-artifact@v4
+        with:
+          name: brysk-windows
+          if-no-files-found: error
+          path: |
+            target/release/*.exe
+            target/release/*.dll
+            LICENSE
+
+  mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin, x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+      - name: Release build (Apple silicon and Intel)
+        run: UNIVERSAL=1 PROFILE=release ./scripts/build-macos.sh
+      - name: Turn off updates (upstream's feed would replace this fork) and sign again
+        run: |
+          APP=target/release/Brysk.app
+          P="$APP/Contents/Info.plist"
+          /usr/libexec/PlistBuddy -c "Set :SUFeedURL https://github.com/${{ github.repository }}/releases/latest/download/appcast.xml" "$P"
+          /usr/libexec/PlistBuddy -c "Set :SUEnableAutomaticChecks false" "$P"
+          codesign --force --sign - "$APP"
+          codesign --verify --deep --strict "$APP"
+          ditto -c -k --keepParent "$APP" Brysk-mac.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: brysk-mac
+          if-no-files-found: error
+          path: Brysk-mac.zip
