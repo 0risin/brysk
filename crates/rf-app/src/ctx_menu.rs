@@ -255,6 +255,12 @@ impl FolderView {
                 cx.emit(FolderEvent::OpenInNewTab(Location::DiskUsage(d.clone())))
             })));
         }
+        if folder_dir && crate::archive_view::split(&target_dir).is_none() && !rf_win::ftp::is_ftp(&target_dir) {
+            let d = target_dir.clone();
+            v.push(Item::action(crate::i18n::tx("Resimleri tuvalde göster", "Show images on canvas"), icon(L::Images), act(me, move |_, _, cx| {
+                cx.emit(FolderEvent::OpenInNewTab(Location::Gallery(d.clone())))
+            })));
+        }
         if folder_dir && mp.pin {
             let d = target_dir.clone();
             v.push(Item::action(t!("Kenar çubuğuna sabitle"), icon(L::Pin), act(me, move |v, _, cx| v.pin(d.clone(), cx))));
@@ -452,6 +458,10 @@ impl FolderView {
             v.push(Item::action(t!("Disk kullanımını göster"), icon(L::ChartPie), act(me, move |_, _, cx| {
                 cx.emit(FolderEvent::OpenInNewTab(Location::DiskUsage(d.clone())))
             })));
+        }
+        if !self.is_search() && !crate::archive_view::is_browsable_path(dir) && !rf_win::ftp::is_ftp(dir) {
+            let d = dir.to_path_buf();
+            v.push(Item::action(crate::i18n::tx("Resimleri tuvalde göster", "Show images on canvas"), icon(L::Images), act(me, move |v, _, cx| v.navigate(Location::Gallery(d.clone()), cx))).hint("⌘6"));
         }
         let show_hidden = self.filter.show_hidden;
         v.push(Item::action(t!("Gizli öğeleri göster"), icon(L::Eye), act(me, |v, _, cx| v.toggle_hidden(cx))).checked(show_hidden).hint("Ctrl+H"));

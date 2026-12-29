@@ -1131,7 +1131,7 @@ impl Workspace {
                 let keep = this.active;
                 this.open_tab(loc.clone(), window, cx);
                 // a view asked for by name (disk usage) is what the user wants to see now
-                let wanted = matches!(loc, Location::DiskUsage(_));
+                let wanted = matches!(loc, Location::DiskUsage(_) | Location::Gallery(_));
                 if !wanted && !cx.global::<crate::settings::Settings>().focus_new_tab {
                     this.activate(keep, window, cx);
                 }
@@ -2719,6 +2719,7 @@ impl Workspace {
                 .map(|l| match l {
                     Location::Path(p) => p.to_string_lossy().into_owned(),
                     Location::DiskUsage(p) => crate::disk_usage::title(p),
+                    Location::Gallery(_) => l.title(),
                     other => crate::i18n::td(&other.title()),
                 })
                 .collect()
@@ -3083,6 +3084,21 @@ impl Workspace {
             .children(on("view").then(|| {
                 drop("cb-view", L::LayoutGrid, None, "Görünüm", true, cx, move |this, _| crate::ctx_menu::BarMenu::View { dual: this.tabs[this.active].right.is_some(), shelf: this.shelf_open })
             }))
+            // (not a part of the customisable bar: the way into the canvas is always there)
+            .child(
+                div()
+                    .id("cb-canvas")
+                    .h(px(32.))
+                    .w(px(36.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(theme::RADIUS_SM)
+                    .tooltip(|w, cx| gpui_kit::component::tooltip::Tooltip::new(crate::i18n::tx("Resim tuvali  (⌘6)", "Canvas  (⌘6)")).build(w, cx))
+                    .when(in_folder, |d| d.hover(|s| s.bg(p.hover)).on_click(cx.listener(|_, _, w, cx| w.dispatch_action(Box::new(ViewCanvas), cx))))
+                    .when(!in_folder, |d| d.text_color(p.text_tertiary))
+                    .child(Icon::new(L::Images).size(px(16.))),
+            )
             .children(on("preview").then(sep))
             .children(on("preview").then(|| {
                 div()
@@ -3111,6 +3127,7 @@ impl Workspace {
             // the shell's own name for the folder (the location may carry none)
             Location::Shell { .. } => vec![(self.active_tab().read(cx).title(cx), loc.clone())],
             Location::DiskUsage(path) => vec![(crate::disk_usage::title(path), loc.clone())],
+            Location::Gallery(_) => vec![(loc.title(), loc.clone())],
             other => vec![(crate::i18n::td(&other.title()), other.clone())],
         };
         let font = window.text_style().font();
@@ -4596,7 +4613,7 @@ impl Render for Workspace {
                 .border_color(p.divider)
                 .child(self.shelf.clone())
         });
-        let pane_shown = self.preview_open && self.compact.is_none() && room_for_preview && self.active_tab().read(cx).location().path().is_some();
+        let pane_shown = self.preview_open && self.compact.is_none() && room_for_preview && { let at = self.active_tab().read(cx).location(); at.path().is_some() || matches!(at, Location::Gallery(_)) };
         // the hosted preview handler is a separate window: hide it whenever something of ours
         // could be under it (pane closed, a dialog or the Status Center open, palette, bulk rename)
         let overlay_open = crate::prompt::current(window, cx).is_some() || crate::conflict_dialog::current(window, cx).is_some() || self.ops.read(cx).open || self.palette.is_some() || self.bulk.is_some() || crate::organizer::is_open(window, cx) || crate::prop_chooser::is_open(window, cx);
@@ -4845,6 +4862,16 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(|this, _: &ViewDetails, _, cx| this.with_tab(cx, |v, cx| v.set_view_mode(ViewMode::Details, cx))))
             .on_action(cx.listener(|this, _: &ViewGrid, _, cx| this.with_tab(cx, |v, cx| v.set_view_mode(ViewMode::Grid, cx))))
+            .on_action(cx.listener(|this, _: &ViewCanvas, _, cx| {
+                this.with_tab(cx, |v, cx| {
+                    let to = match v.location() {
+                        Location::Gallery(p) => Location::Path(p.clone()),
+                        Location::Path(p) => Location::Gallery(p.clone()),
+                        _ => return,
+                    };
+                    v.navigate(to, cx)
+                })
+            }))
             .on_action(cx.listener(|this, _: &ViewColumns, _, cx| this.with_tab(cx, |v, cx| v.set_view_mode(ViewMode::Columns, cx))))
             .on_action(cx.listener(|this, _: &ViewCards, _, cx| {
                 this.with_tab(cx, |v, cx| v.set_layout(ViewMode::Grid, crate::folder_view::GridStyle::Cards, cx))

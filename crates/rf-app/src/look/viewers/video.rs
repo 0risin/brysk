@@ -23,6 +23,10 @@ use crate::look::viewer::{Prepared, Probe, Viewer};
 use crate::look::config::LookSettings;
 use crate::t;
 
+/// Set while a player is being made inside a pane or the canvas: there sound files wait to be
+/// started and a double click leaves the window's size alone.
+pub(crate) static EMBEDDED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// Kontroller fare durunca bu kadar sonra gizlenir.
 const HIDE_AFTER: Duration = Duration::from_millis(1500);
 /// Oynatma döngüsünün yoklama aralığı.
@@ -265,6 +269,9 @@ pub struct MediaView {
     seek_hold: Option<(f64, Instant)>,
     /// How long Media Foundation gets to open the file before it counts as unsupported.
     mf_wait: Duration,
+    embedded: bool,
+    /// When a player inside a pane was last on screen: it stops once it is not.
+    drawn: Instant,
     _hide: Option<Task<()>>,
     _tasks: Vec<Task<()>>,
 }
@@ -287,6 +294,8 @@ impl MediaView {
             target: (0, 0),
             volume,
             muted: false,
+            embedded: EMBEDDED.load(std::sync::atomic::Ordering::Relaxed),
+            drawn: Instant::now(),
             looping,
             controls: true,
             hovered_controls: false,
@@ -355,7 +364,14 @@ impl MediaView {
                 let mut p = Player::new(media, sink());
                 p.set_volume(volume);
                 p.set_loop(looping);
-                p.play();
+                // films start silent (the speaker button brings the sound)
+                if self.video {
+                    self.muted = true;
+                    p.set_mute(true);
+                }
+                if self.video || !self.embedded {
+                    p.play();
+                }
                 self.player = Some(p);
                 self.tick(cx);
             }
@@ -514,6 +530,11 @@ impl MediaView {
             loop {
                 cx.background_executor().timer(wait).await;
                 let job = this.update(cx, |v, cx| {
+                    if v.embedded && v.drawn.elapsed() > crate::audio::UNSEEN {
+                        if let Some(p) = v.player.as_mut().filter(|p| p.state().playing) {
+                            p.pause();
+                        }
+                    }
                     let p = v.player.as_ref()?;
                     let st = p.state();
                     wait = if st.playing { TICK } else { std::time::Duration::from_millis(33) };
@@ -849,7 +870,7 @@ impl MediaView {
                     crate::look::config::update(cx, |s| s.look_loop = on);
                     cx.notify();
                 })))
-                .child(btn("media-mute", if self.muted { L::Minus } else { L::Music }, self.muted).on_click(cx.listener(|v, _, _, cx| {
+                .child(btn("media-mute", if self.muted { L::VolumeX } else { L::Volume2 }, self.muted).on_click(cx.listener(|v, _, _, cx| {
                     v.muted = !v.muted;
                     let m = v.muted;
                     if let Some(p) = &mut v.player {
@@ -868,6 +889,7 @@ impl MediaView {
 
 impl Render for MediaView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.drawn = Instant::now();
         let p = crate::theme::Palette::for_window(window);
         if let Some(e) = &self.failed {
             return v_flex()
@@ -929,7 +951,7 @@ impl Render for MediaView {
             // click count keeps growing while clicks come quickly: every even one is a second.)
             .on_mouse_down(MouseButton::Left, cx.listener(|v, ev: &MouseDownEvent, window, cx| {
                 v.toggle_play(cx);
-                if ev.click_count % 2 == 0 {
+                if ev.click_count % 2 == 0 && !v.embedded {
                     window.toggle_fullscreen();
                 }
             }));

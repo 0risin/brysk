@@ -36,6 +36,8 @@ pub struct Preview {
     _media_task: Option<Task<()>>,
     size_cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
     images: Entity<ImageCache>,
+    /// The 3D or code viewer of the item on show.
+    viewer: Option<(PathBuf, AnyView)>,
     _task: Option<Task<()>>,
     /// Extension → a Windows preview handler exists (looked up off the UI thread).
     handlers: std::collections::HashMap<String, bool>,
@@ -133,6 +135,7 @@ impl Preview {
             _extra_task: None,
             player: None,
             last_thumb: None,
+            viewer: None,
             archive_copy: None,
             _archive_task: None,
             changed_at: std::time::Instant::now(),
@@ -182,7 +185,12 @@ impl Preview {
         let playable = !handler && self.playable(&path, &e);
         let video = matches!(cat, Category::Video);
         let video_on = playable && video && !self.occluded && self.player.as_ref().is_some_and(|pl| pl.path == path && pl.started);
-        let visual: AnyElement = if video_on {
+        let shown = self.viewer.as_ref().map(|(_, v)| v.clone());
+        let playable = playable && shown.is_none();
+        let visual: AnyElement = if let Some(view) = shown {
+            self.hide_host();
+            div().size_full().child(view).into_any_element()
+        } else if video_on {
             let me = cx.entity().downgrade();
             let hp = path.clone();
             div()
@@ -927,6 +935,14 @@ impl Render for Preview {
                 .child(div().text_sm().text_color(p.text_secondary).child(t!("Önizleme için bir öğe seçin")))
                 .into_any_element();
         };
+        let handler = !self.occluded && self.wants_handler(&path, &e, cx);
+        let inspect = !handler && !e.is_dir() && !e.is_cloud_placeholder() && crate::file_viewer::previews(&path);
+        if !inspect {
+            self.viewer = None;
+        } else if self.viewer.as_ref().is_none_or(|(at, _)| *at != path) {
+            self.viewer = Some((path.clone(), crate::file_viewer::view(path.clone(), true, window, cx)));
+        }
+        let shown = self.viewer.as_ref().map(|(_, v)| v.clone());
         if self.large {
             return self.render_large(path, e, window, cx);
         }
@@ -935,11 +951,13 @@ impl Render for Preview {
         }
         let cat = icons::category(&e);
         let dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
-        let handler = !self.occluded && self.wants_handler(&path, &e, cx);
         let playable = !handler && self.playable(&path, &e);
         let video = matches!(cat, Category::Video);
         let video_on = playable && video && !self.occluded && self.player.as_ref().is_some_and(|pl| pl.path == path && pl.started);
-        let visual_box: AnyElement = if video_on {
+        let visual_box: AnyElement = if let Some(view) = shown {
+            self.hide_host();
+            div().w_full().h(px(440.)).flex_shrink_0().rounded(theme::RADIUS).overflow_hidden().border_1().border_color(p.border).child(view).into_any_element()
+        } else if video_on {
             // our player draws the video here (its own window, kept over this box)
             let me = cx.entity().downgrade();
             let hp = path.clone();
@@ -999,6 +1017,7 @@ impl Render for Preview {
                 .child(visual)
                 .into_any_element()
         };
+        let playable = playable && self.viewer.is_none();
         col = col
             .child(visual_box)
             .when(playable, |c| c.child(self.render_player_bar(&p, video, cx)))
@@ -1010,7 +1029,7 @@ impl Render for Preview {
             );
 
         if let Some((tp, text)) = &self.text {
-            if *tp == path {
+            if *tp == path && self.viewer.is_none() {
                 let md = is_markdown(&e);
                 col = col.child(
                     div()

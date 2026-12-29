@@ -38,13 +38,16 @@ ttf-parser = "0.25"
 mail-parser = "1.0"
 toml.workspace = true
 dirs.workspace = true
+natord.workspace = true
 crossbeam-channel.workspace = true
 futures.workspace = true
-image.workspace = true
+image = { workspace = true, features = ["png", "jpeg", "tga", "tiff", "bmp"] }
 raw-window-handle.workspace = true
 chrono.workspace = true
 unicode-bidi = "0.3"
 unicode-segmentation = "1"
+ufbx = "0.11.8"
+gltf = { version = "1.4.1", default-features = false, features = ["utils"] }
 
 [target.'cfg(windows)'.dependencies]
 # the Open/Save dialog request types (the DLL itself is a separate build output)

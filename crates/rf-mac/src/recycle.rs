@@ -157,7 +157,17 @@ pub fn trash(path: &Path) -> anyhow::Result<PathBuf> {
                 return Ok(dest);
             }
         }
-        Err(e) => log::warn!("trash: {e}"),
+        Err(e) => {
+            log::warn!("trash: {e}");
+            // An app installed by the App Store or an installer belongs to root. Finder can
+            // move it: it asks for an administrator's password itself.
+            const NO_PERMISSION: isize = 513; // NSFileWriteNoPermissionError
+            if e.code() == NO_PERMISSION && path.extension().is_some_and(|x| x.eq_ignore_ascii_case("app")) {
+                let dest = trash_with_finder(path)?;
+                record_original(path, &dest);
+                return Ok(dest);
+            }
+        }
     }
 
     // Fallback: the home volume's Trash, with a name that is free.
@@ -166,12 +176,32 @@ pub fn trash(path: &Path) -> anyhow::Result<PathBuf> {
     let name = path.file_name().ok_or_else(|| anyhow::anyhow!("ad yok"))?.to_string_lossy().into_owned();
     let is_dir = std::fs::symlink_metadata(path).map(|m| m.file_type().is_dir()).unwrap_or(false);
     let dest = available(&dir, &name, is_dir);
-    std::fs::rename(path, &dest).or_else(|_| {
+    std::fs::rename(path, &dest).or_else(|e| {
+        // What may not be moved may not be removed either: a copy would only fill the Trash.
+        if e.kind() == std::io::ErrorKind::PermissionDenied {
+            return Err(anyhow::Error::from(e));
+        }
         crate::fileops::copy_recursive(path, &dest)?;
         crate::fileops::remove_recursive(path)
     })?;
     record_original(path, &dest);
     Ok(dest)
+}
+
+/// The path travels as an argument, never as part of the script's text.
+const FINDER_DELETE: &str = "on run argv
+with timeout of 600 seconds
+tell application \"Finder\" to set moved to delete (POSIX file (item 1 of argv) as alias)
+return POSIX path of (moved as alias)
+end timeout
+end run";
+
+/// Has Finder move `path` to the Trash and returns where it went.
+fn trash_with_finder(path: &Path) -> anyhow::Result<PathBuf> {
+    let out = std::process::Command::new("/usr/bin/osascript").arg("-e").arg(FINDER_DELETE).arg(path).output()?;
+    anyhow::ensure!(out.status.success(), "Finder: {}", String::from_utf8_lossy(&out.stderr).trim());
+    let dest = String::from_utf8_lossy(&out.stdout);
+    Ok(PathBuf::from(dest.trim_end_matches('\n').trim_end_matches('/')))
 }
 
 /// When the item landed in the Trash: moving it there is a rename, so the inode's change time

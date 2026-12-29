@@ -75,7 +75,10 @@ pub fn has_thumbnail(e: &Entry) -> bool {
         return false;
     }
     matches!(category(e), Category::Image | Category::Video | Category::Pdf)
-        || matches!(&*e.ext, "docx" | "pptx" | "xlsx" | "psd" | "blend" | "3mf" | "stl" | "glb")
+        || matches!(
+            &*e.ext,
+            "docx" | "pptx" | "xlsx" | "doc" | "ppt" | "xls" | "rtf" | "odt" | "odp" | "ods" | "pages" | "numbers" | "key" | "csv" | "psd" | "blend" | "3mf" | "stl" | "glb" | "usdz"
+        )
         || rf_win::design::is_design_ext(&e.ext)
 }
 

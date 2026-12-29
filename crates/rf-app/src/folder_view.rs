@@ -520,6 +520,11 @@ pub struct FolderView {
     recycle: Option<Entity<crate::recycle_view::RecycleView>>,
     /// The disk usage page of this tab (kept while the tab stays on that folder).
     disk_usage: Option<Entity<crate::disk_usage::DiskUsageView>>,
+    /// The canvas page of this tab, and the item selected on it.
+    gallery: Option<Entity<crate::gallery_view::GalleryView>>,
+    /// The grid's live tiles (moving films, drawn models, text openings).
+    live_tiles: crate::video_tiles::VideoTiles,
+    gallery_target: Option<(PathBuf, Entry)>,
     /// Git status of the repository containing this folder (if any).
     pub git: Option<Arc<rf_win::git::GitStatus>>,
     /// Last commit per child of the current folder (commit columns), keyed by name.
@@ -694,6 +699,9 @@ impl FolderView {
             typeahead: (String::new(), Instant::now()),
             recycle: None,
             disk_usage: None,
+            gallery: None,
+            live_tiles: Default::default(),
+            gallery_target: None,
             git: None,
             git_commits: None,
             column_cache: Default::default(),
@@ -763,6 +771,7 @@ impl FolderView {
             Location::Library { .. } => L::Library,
             Location::Shell { .. } => L::Usb,
             Location::DiskUsage(_) => L::ChartPie,
+            Location::Gallery(_) => L::Images,
             #[cfg(target_os = "macos")]
             Location::Path(p) if rf_win::KnownFolder::Profile.path_unchecked().as_ref() == Some(p) => L::House,
             Location::Path(p) if rf_win::network::server_root(p).is_some() => L::Server,
@@ -2400,6 +2409,13 @@ impl FolderView {
 
     /// The selection moves to the next or the previous item (DirectLook's arrow keys, see `workspace::step_quick_look`).
     pub(crate) fn step_selection(&mut self, forward: bool, cx: &mut Context<Self>) {
+        if matches!(self.location(), Location::Gallery(_)) {
+            if let Some(g) = self.gallery.clone() {
+                g.update(cx, |g, cx| g.step(forward, cx));
+                self.gallery_target = g.read(cx).target();
+            }
+            return;
+        }
         self.move_cursor(if forward { 1 } else { -1 }, false, cx);
     }
 
@@ -2590,6 +2606,22 @@ impl FolderView {
                         if thumbs_on { c.thumbnail(&d, e, thumb_px, cx) } else { c.icon_sized(&d, e, thumb_px, cx) }
                     })
                 });
+                // tiles big enough to see into show what the canvas shows: drawn models, the
+                // first lines of code and tables, films that move
+                let side = f32::from(visual_px);
+                let inside = (thumbs_on && style == GridStyle::Tiles && !e.is_dir() && !e.is_cloud_placeholder())
+                    .then(|| self.path_of(ei))
+                    .flatten()
+                    .filter(|p| !rf_win::ftp::is_ftp(p));
+                let ext = e.ext.to_ascii_lowercase();
+                let drawn = inside.as_ref().filter(|_| crate::models::can_draw(&ext)).and_then(|p| crate::video_tiles::drawing(self, p, cx));
+                let text = inside
+                    .as_ref()
+                    .filter(|p| matches!(&*ext, "csv" | "tsv") || crate::file_viewer::language(p).is_some_and(|l| l != "text" || ext == "txt"))
+                    .and_then(|p| crate::video_tiles::snippet(self, p, cx));
+                let film = inside.as_ref().filter(|p| cat == icons::Category::Video && rf_player::can_open(p)).cloned();
+                let sound = inside.as_ref().filter(|p| cat == icons::Category::Audio && crate::audio::is_sound(p)).cloned();
+                let e = &self.entries[ei as usize];
                 let is_thumb = icons::has_thumbnail(e);
                 let visual: AnyElement = match thumb {
                     Some(im) => img(im)
@@ -2602,6 +2634,24 @@ impl FolderView {
                         .text_color(theme::kind_color(cat, p.dark))
                         .into_any_element(),
                 };
+                let visual = if let Some(image) = drawn {
+                    match inside.as_ref() {
+                        Some(path) => div().size(visual_px).child(crate::video_tiles::model(self, path, vi, image, cx)).into_any_element(),
+                        None => img(image).size(visual_px).object_fit(ObjectFit::Contain).into_any_element(),
+                    }
+                } else if let Some(text) = text {
+                    div().size(visual_px).rounded(px(4.)).overflow_hidden().bg(p.tile_bg).child(crate::video_tiles::text_picture(&text, p.text_secondary)).into_any_element()
+                } else if let Some(path) = sound {
+                    let framed = crate::video_tiles::sound(self, &path, vi, side, p.text_tertiary, p.accent, visual, cx);
+                    div().size(visual_px).bg(p.tile_bg).rounded(px(4.)).child(framed).into_any_element()
+                } else if let Some(path) = film {
+                    let width = side;
+                    let framed = crate::video_tiles::film(self, &path, vi, width, 384, p.accent, visual, cx);
+                    div().size(visual_px).child(framed).into_any_element()
+                } else {
+                    visual
+                };
+                let e = &self.entries[ei as usize];
                 let visual = link_marked(visual, visual_px, e.link);
                 let rename_input = self.renaming.as_ref().filter(|(i, _)| *i == ei).map(|(_, inp)| inp.clone());
                 let label: AnyElement = match rename_input {
@@ -3253,6 +3303,9 @@ impl FolderView {
 
     /// Item shown in the preview pane.
     pub fn preview_target(&self) -> Option<(PathBuf, Entry)> {
+        if matches!(self.location(), Location::Gallery(_)) {
+            return self.gallery_target.clone();
+        }
         let ei = self.cursor_entry()?;
         let e = self.entries.get(ei as usize)?;
         Some((self.path_of(ei)?, e.clone()))
@@ -5147,6 +5200,11 @@ pub(crate) fn open_in_background(path: PathBuf, cx: &mut App) {
         crate::archive_view::open_items(cx, vec![path]);
         return;
     }
+    // 3D models and code are looked at here; their toolbar opens them in another app
+    if !rf_win::ftp::is_ftp(&path) && crate::file_viewer::handles(&path) {
+        crate::file_viewer::open(path, cx);
+        return;
+    }
     std::thread::spawn(move || {
         // FTP: download to a temp copy, then open that
         let path = if rf_win::ftp::is_ftp(&path) {
@@ -5167,6 +5225,12 @@ pub(crate) fn open_in_background(path: PathBuf, cx: &mut App) {
             log::warn!("open {path:?}: {e}");
         }
     });
+}
+
+impl crate::video_tiles::HasVideoTiles for FolderView {
+    fn video_tiles(&mut self) -> &mut crate::video_tiles::VideoTiles {
+        &mut self.live_tiles
+    }
 }
 
 impl Render for FolderView {
@@ -5210,6 +5274,34 @@ impl Render for FolderView {
                     }
                 };
                 div().size_full().child(dv).into_any_element()
+            }
+            Location::Gallery(root) => {
+                let root = root.clone();
+                let gv = match &self.gallery {
+                    Some(gv) if gv.read(cx).root() == root => gv.clone(),
+                    _ => {
+                        use crate::gallery_view::{GalleryEvent, GalleryView};
+                        let gv = cx.new(|cx| GalleryView::new(root, cx));
+                        cx.subscribe(&gv, |this, gv, ev: &GalleryEvent, cx| match ev {
+                            GalleryEvent::Selected => {
+                                this.gallery_target = gv.read(cx).target();
+                                cx.notify();
+                            }
+                            GalleryEvent::QuickLook => cx.emit(FolderEvent::QuickLook),
+                            GalleryEvent::ShowInFolder(path) => {
+                                if let (Some(parent), Some(name)) = (path.parent(), path.file_name()) {
+                                    this.set_reselect(name.to_string_lossy().into_owned());
+                                    this.navigate(Location::Path(parent.to_path_buf()), cx);
+                                }
+                            }
+                        })
+                        .detach();
+                        self.gallery_target = None;
+                        self.gallery = Some(gv.clone());
+                        gv
+                    }
+                };
+                div().size_full().child(gv).into_any_element()
             }
             Location::RecycleBin => {
                 let rv = match &self.recycle {

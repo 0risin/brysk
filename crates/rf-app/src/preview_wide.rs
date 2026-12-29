@@ -24,12 +24,14 @@ impl Preview {
         let video = matches!(cat, Category::Video);
         let video_on = playable && video && !self.occluded && self.player.as_ref().is_some_and(|pl| pl.path == path && pl.started);
 
-        let text = self.text.as_ref().filter(|(tp, _)| *tp == path).map(|(_, t)| t.clone());
+        let shown = self.viewer.as_ref().map(|(_, v)| v.clone());
+        let playable = playable && shown.is_none();
+        let text = self.text.as_ref().filter(|(tp, _)| *tp == path && shown.is_none()).map(|(_, t)| t.clone());
         let has_extra = self.extra.as_ref().is_some_and(|(xp, _)| *xp == path);
         let has_block = text.is_some() || has_extra;
         let kind = if has_block {
             VisualKind::Compact
-        } else if handler || (playable && video) {
+        } else if handler || (playable && video) || shown.is_some() {
             VisualKind::Wide
         } else if playable {
             // audio: the player bar stands under the picture and needs a box wide enough for it
@@ -52,7 +54,10 @@ impl Preview {
         // ---- the picture, and under it the player bar
         let bar_h = if playable { 36. + 8. } else { 0. };
         let (vw, vh) = (inner.visual_w, (inner.visual_h - bar_h).max(40.));
-        let visual: AnyElement = if video_on {
+        let visual: AnyElement = if let Some(view) = shown {
+            self.hide_host();
+            div().w(px(vw)).h(px(vh)).flex_shrink_0().rounded(theme::RADIUS).overflow_hidden().child(view).into_any_element()
+        } else if video_on {
             let me = cx.entity().downgrade();
             let hp = path.clone();
             div()

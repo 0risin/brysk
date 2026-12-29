@@ -34,7 +34,7 @@ filmcraft-codecs = { git = "https://github.com/storytold/filmcraft", rev = "c2f6
 filmcraft-frame = { git = "https://github.com/storytold/filmcraft", rev = "c2f65871e998cca4700a74dbcf9348cab51fb06b" }
 filmcraft-color = { git = "https://github.com/storytold/filmcraft", rev = "c2f65871e998cca4700a74dbcf9348cab51fb06b" }
 filmcraft-time = { git = "https://github.com/storytold/filmcraft", rev = "c2f65871e998cca4700a74dbcf9348cab51fb06b" }
-gpui-kit = "0.9.0"
+gpui-kit = { version = "0.9.0", features = ["syntect"] }
 anyhow = "1"
 thiserror = "2"
 log = "0.4"

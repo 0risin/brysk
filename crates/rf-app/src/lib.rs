@@ -15,6 +15,16 @@ mod command_palette;
 mod conflict_dialog;
 mod ctx_menu;
 mod disk_usage;
+mod gallery;
+mod audio;
+mod file_viewer;
+mod unity;
+mod video_tiles;
+mod word_marks;
+mod gallery_view;
+mod models;
+mod paint;
+mod studio;
 #[cfg(windows)]
 pub mod dock;
 #[cfg(windows)]

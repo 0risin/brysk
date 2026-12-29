@@ -48,6 +48,8 @@ pub struct ImageCache {
     /// chose another). By bytes, not count: a 4K screen of small tiles shows hundreds at once (a
     /// count cap would evict on-screen images every frame), large tiles cost ~300 KB each.
     budget: usize,
+    /// A page that needs more than the setting for one screenful (the canvas).
+    floor: usize,
     /// What the settings page shows about this cache (see `thumb_cache`).
     stats: Arc<crate::thumb_cache::CacheStats>,
     _task: Task<()>,
@@ -258,7 +260,7 @@ impl ImageCache {
         crate::thumb_cache::register(weak, stats.clone(), cx);
         // a changed limit applies at once (a lower one frees pictures now, not at the next miss)
         let sub = cx.observe_global::<crate::settings::Settings>(|this, cx| {
-            let budget = crate::thumb_cache::budget(cx);
+            let budget = crate::thumb_cache::budget(cx).max(this.floor);
             if budget != this.budget {
                 this.budget = budget;
                 this.evict_over_budget();
@@ -277,11 +279,17 @@ impl ImageCache {
             atlas_released: HashSet::new(),
             atlas_sweep_tick: 0,
             budget: crate::thumb_cache::budget(cx),
+            floor: 0,
             stats,
             _task: task,
             _atlas_task: atlas_task,
             _settings_sub: sub,
         }
+    }
+
+    pub fn set_floor(&mut self, floor: usize, cx: &mut Context<Self>) {
+        self.floor = floor;
+        self.budget = crate::thumb_cache::budget(cx).max(floor);
     }
 
     /// Tells the settings page how much this cache holds (two relaxed stores).

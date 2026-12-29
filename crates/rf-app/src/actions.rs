@@ -74,6 +74,7 @@ gpui_kit::actions!(
         GoSettings,
         GoRecycleBin,
         ViewColumns,
+        ViewCanvas,
         ViewCards,
         ViewList,
         Undo,
@@ -142,6 +143,7 @@ pub fn bind_user(cx: &mut App) {
 }
 
 pub fn bind(cx: &mut App) {
+    crate::gallery_view::bind(cx);
     #[cfg(target_os = "macos")]
     {
         // macOS conventions, alongside the Explorer shortcuts: both work. The shortcuts
@@ -195,6 +197,7 @@ pub fn bind(cx: &mut App) {
             KeyBinding::new("cmd-3", ViewColumns, None),
             KeyBinding::new("cmd-4", ViewCards, None),
             KeyBinding::new("cmd-5", ViewList, None),
+            KeyBinding::new("cmd-6", ViewCanvas, None),
             KeyBinding::new("cmd-,", GoSettings, None),
             KeyBinding::new("cmd-shift-[", PrevTab, None),
             KeyBinding::new("cmd-shift-]", NextTab, None),

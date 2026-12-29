@@ -181,6 +181,8 @@ pub struct PdfView {
     list: ListState,
     images: HashMap<u32, (u32, Arc<RenderImage>)>,
     pending: HashSet<(u32, u32)>,
+    /// How wide this view was last drawn (a pane is narrower than its window).
+    width: std::rc::Rc<std::cell::Cell<f32>>,
     req: mpsc::Sender<(u32, u32)>,
     _task: Task<()>,
 }
@@ -220,7 +222,7 @@ impl PdfView {
                 }
             }
         });
-        Self { sizes, error, list, images: HashMap::new(), pending: HashSet::new(), req, _task: task }
+        Self { sizes, error, list, images: HashMap::new(), pending: HashSet::new(), width: Default::default(), req, _task: task }
     }
 
     /// Real sizes of pages that were assumed to be the first page's size: only pages that differ
@@ -255,7 +257,9 @@ impl PdfView {
 
     fn render_page(&mut self, ix: usize, window: &mut Window, _cx: &mut Context<Self>) -> AnyElement {
         let Some(&(pw, ph)) = self.sizes.get(ix) else { return div().into_any_element() };
-        let avail = (f32::from(window.bounds().size.width) - 2.0 * PAD).max(100.0);
+        let area = self.width.get();
+        let area = if area > 0.0 { area } else { f32::from(window.bounds().size.width) };
+        let avail = (area - 2.0 * PAD).max(100.0);
         // shown at the window's width, never larger than 2x the page's own size
         let w = avail.min(pw * 2.0);
         let h = w * ph / pw.max(1.0);
@@ -300,7 +304,23 @@ impl Render for PdfView {
         }
         div()
             .size_full()
+            .relative()
             .bg(gpui_kit::rgb(0x2B2B2B))
+            .child({
+                let width = self.width.clone();
+                canvas(
+                    move |bounds, window, _| {
+                        let w = f32::from(bounds.size.width);
+                        if (width.get() - w).abs() > 0.5 {
+                            width.set(w);
+                            window.refresh();
+                        }
+                    },
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .size_full()
+            })
             .child(list(self.list.clone(), cx.processor(|this, ix, window, cx| this.render_page(ix, window, cx))).size_full())
             .into_any_element()
     }

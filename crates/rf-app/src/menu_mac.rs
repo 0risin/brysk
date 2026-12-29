@@ -56,6 +56,7 @@ pub fn install(cx: &mut App) {
         MenuItem::action(t!("Ayrıntılar"), ViewDetails),
         MenuItem::action(t!("Simgeler"), ViewGrid),
         MenuItem::action(t!("Sütunlar"), ViewColumns),
+        MenuItem::action(crate::i18n::tx("Resim tuvali", "Image canvas"), ViewCanvas),
         MenuItem::separator(),
         MenuItem::action(t!("Önizleme paneli"), TogglePreview),
         MenuItem::action(t!("Kenar çubuğu"), ToggleSidebar),

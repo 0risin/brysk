@@ -19,6 +19,8 @@ pub enum Location {
     Shell { parsing: String, name: String },
     /// Where the space goes under a folder or drive (the disk usage view).
     DiskUsage(PathBuf),
+    /// Every picture and video under a folder on one canvas.
+    Gallery(PathBuf),
 }
 
 impl Location {
@@ -70,6 +72,7 @@ impl Location {
             Location::Path(p) => Location::Path(clean_path(&p)),
             Location::Search { root, query } => Location::Search { root: clean_path(&root), query },
             Location::DiskUsage(p) => Location::DiskUsage(clean_path(&p)),
+            Location::Gallery(p) => Location::Gallery(clean_path(&p)),
             other => other,
         }
     }
@@ -97,7 +100,7 @@ impl Location {
             // (a search with no folder goes up to Dashboard)
             Location::Search { root, .. } if root.as_os_str().is_empty() => Some(Location::Home),
             Location::Search { root, .. } => Some(Location::Path(root.clone())),
-            Location::DiskUsage(p) => Some(Location::Path(p.clone())),
+            Location::DiskUsage(p) | Location::Gallery(p) => Some(Location::Path(p.clone())),
             Location::RecycleBin | Location::Settings | Location::Tag(_) | Location::Library { .. } => {
                 Some(Location::Home)
             }
@@ -117,6 +120,7 @@ impl Location {
             Location::Shell { parsing, name } if name.is_empty() => shell_last_segment(parsing).to_string(),
             Location::Shell { name, .. } => name.clone(),
             Location::DiskUsage(p) => format!("Disk kullanımı — {}", display_name(p)),
+            Location::Gallery(p) => format!("Canvas — {}", display_name(p)),
             Location::Path(p) => display_name(p),
         }
     }
@@ -246,7 +250,7 @@ const MAX_TEXT: usize = 64 * 1024;
 /// The heap text a place holds, with room for the enum and the `Vec` slot.
 fn text_cost(loc: &Location) -> usize {
     let len = match loc {
-        Location::Path(p) | Location::DiskUsage(p) => p.as_os_str().len(),
+        Location::Path(p) | Location::DiskUsage(p) | Location::Gallery(p) => p.as_os_str().len(),
         Location::Search { root, query } => root.as_os_str().len() + query.len(),
         Location::Library { file, name } => file.as_os_str().len() + name.len(),
         Location::Shell { parsing, name } => parsing.len() + name.len(),
