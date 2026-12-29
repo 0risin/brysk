@@ -1,0 +1,26 @@
+name: Windows build
+
+on:
+  push:
+    branches: [ffffinder-canvas]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+      - name: Release build
+        run: cargo build --release -p rf-app -p rf-dialog -p rf-shellguard
+      - uses: actions/upload-artifact@v4
+        with:
+          name: brysk-windows
+          if-no-files-found: error
+          path: |
+            target/release/*.exe
+            target/release/*.dll
+            LICENSE
