@@ -3562,26 +3562,27 @@ fn index_exclusions(p: &Palette, s: &Settings) -> AnyElement {
                         ))),
                 )
                 .child(button("idx-excl-add", p, t!("Klasör ekle…"), |_window, cx| {
-                    #[cfg(windows)]
-                    let owner = {
-                        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-                        match HasWindowHandle::window_handle(_window).map(|h| h.as_raw()) {
-                            Ok(RawWindowHandle::Win32(h)) => windows::Win32::Foundation::HWND(h.hwnd.get() as *mut _),
-                            _ => windows::Win32::Foundation::HWND::default(),
-                        }
-                    };
-                    #[cfg(not(windows))]
-                    let owner = 0isize;
-                    if let Some(dir) = rf_win::dialogs::pick(owner, t!("Dizine alınmayacak klasör"), rf_win::dialogs::Pick::Folder) {
+                    // Not on this thread: the panel runs its own event loop, which needs the app
+                    // state this click still holds (a panic, "RefCell already borrowed").
+                    let (tx, rx) = futures::channel::oneshot::channel::<Option<std::path::PathBuf>>();
+                    let title = t!("Dizine alınmayacak klasör");
+                    rf_win::sta::run(move |owner| {
+                        let _ = tx.send(rf_win::dialogs::pick(owner, title, rf_win::dialogs::Pick::Folder));
+                    });
+                    cx.spawn(async move |cx| {
+                        let Ok(Some(dir)) = rx.await else { return };
                         let full = dir.to_string_lossy();
                         let trimmed = full.trim_end_matches(['\\', '/']);
                         let d = if trimmed.is_empty() { full.to_string() } else { trimmed.to_string() };
-                        settings::update(cx, |s| {
-                            if !s.index_excluded.iter().any(|e| e.eq_ignore_ascii_case(&d)) {
-                                s.index_excluded.push(d);
-                            }
+                        let _ = cx.update(|cx| {
+                            settings::update(cx, |s| {
+                                if !s.index_excluded.iter().any(|e| e.eq_ignore_ascii_case(&d)) {
+                                    s.index_excluded.push(d);
+                                }
+                            });
                         });
-                    }
+                    })
+                    .detach();
                 })),
         )
         .when(!s.index_excluded.is_empty(), |d| d.child(div().h(px(1.)).bg(p.divider)).child(list))
