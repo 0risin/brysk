@@ -15,7 +15,7 @@ jobs:
         with:
           cache-on-failure: true
       - name: Release build
-        run: cargo build --release -p rf-app -p rf-dialog -p rf-shellguard
+        run: cargo build --release --keep-going -p rf-app -p rf-dialog -p rf-shellguard
       - uses: actions/upload-artifact@v4
         with:
           name: brysk-windows
