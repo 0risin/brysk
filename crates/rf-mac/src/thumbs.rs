@@ -85,11 +85,10 @@ fn get_image_while(path: &Path, size: u32, kind: Kind, cancel: &dyn Fn() -> bool
     // A cloud-only file (OneDrive, iCloud, Google Drive): reading it would download all of it.
     // Quick Look gets the provider's own thumbnail without that; nothing else may open the file.
     if is_cloud_only(path) {
-        if kind == Kind::Thumbnail
-            && !cancel()
-            && let Ok(t) = quick_look(path, size, true, cancel)
-        {
-            return Ok(t);
+        // (no thumbnail from the provider is an error, not the type's blank page: the interface
+        // says "in the cloud" better than that)
+        if kind == Kind::Thumbnail {
+            return quick_look(path, size, true, cancel);
         }
         return icon_for(path, size);
     }

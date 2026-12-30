@@ -373,7 +373,7 @@ impl GalleryView {
         };
         let selected = self.selected == Some(at);
         // (a picture shows what it is; the rest are told apart by name)
-        let named = !matches!(it.kind, Kind::Image | Kind::Video);
+        let named = !matches!(it.kind, Kind::Image | Kind::Video) || (it.entry.is_cloud_placeholder() && picture.is_none());
         div()
             .id(("canvas-tile", at))
             .absolute()
