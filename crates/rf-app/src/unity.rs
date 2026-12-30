@@ -283,7 +283,7 @@ fn unity_paint(text: &str, index: &Index, paints: &mut Palette) -> Paint {
 /// For a model file inside a Unity project: the material Unity would dress `name` in. That is the
 /// import settings' replacement, else a .mat of that name (or the model's) beside the model.
 pub fn material_beside(model: &Path, name: &str, paints: &mut Palette) -> Option<u16> {
-    let meta = std::fs::read_to_string(format!("{}.meta", model.display())).ok()?;
+    let meta = read_local(format!("{}.meta", model.display())).ok()?;
     let dir = model.parent()?;
     let replaced = meta.split_once(&format!("name: {name}\n")).and_then(|(_, rest)| {
         let map = rest.lines().find_map(|l| l.trim().strip_prefix("second: "))?;
@@ -293,7 +293,7 @@ pub fn material_beside(model: &Path, name: &str, paints: &mut Palette) -> Option
     let found = replaced.filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("mat"))).or_else(|| {
         [name, stem.as_str()].iter().flat_map(|n| [dir.join(format!("{n}.mat")), dir.join("Materials").join(format!("{n}.mat"))]).find(|p| p.is_file())
     })?;
-    let text = std::fs::read_to_string(&found).ok()?;
+    let text = read_local(&found).ok()?;
     let index = index_of(model);
     Some(paints.paint(&found.to_string_lossy(), |paints| Some(unity_paint(&text, &index, paints))))
 }
@@ -351,6 +351,9 @@ fn index_of(path: &Path) -> Index {
             }
             use std::io::Read as _;
             let mut head = [0u8; 200];
+            if crate::file_viewer::cloud_only(&path) {
+                continue;
+            }
             let n = match patiently(|| std::fs::File::open(&path).and_then(|mut f| f.read(&mut head))) {
                 Ok(n) => n,
                 Err(e) => {
@@ -372,6 +375,15 @@ fn index_of(path: &Path) -> Index {
         }
     }
     out
+}
+
+/// A file's text, unless it is only in the cloud.
+fn read_local(path: impl AsRef<std::path::Path>) -> std::io::Result<String> {
+    let path = path.as_ref();
+    if crate::file_viewer::cloud_only(path) {
+        return Err(std::io::ErrorKind::WouldBlock.into());
+    }
+    std::fs::read_to_string(path)
 }
 
 /// Tries again for a while when the process has run out of open files (thumbnails being made at
@@ -433,7 +445,7 @@ fn load_model(path: &Path, paints: &mut Palette) -> Option<Model> {
             return None;
         }
     };
-    let meta = std::fs::read_to_string(format!("{}.meta", path.display())).unwrap_or_default();
+    let meta = read_local(format!("{}.meta", path.display())).unwrap_or_default();
     let scale: f32 = meta.lines().find_map(|l| l.trim().strip_prefix("globalScale: ")?.parse().ok()).unwrap_or(1.);
     let mut names = HashMap::new();
     // the import settings' "use this material instead": name → guid
@@ -721,7 +733,7 @@ impl Build {
         let file = std::fs::metadata(path)
             .ok()
             .filter(|m| m.len() <= MAX_FILE)
-            .and_then(|_| std::fs::read(path).ok())
+            .and_then(|_| (!crate::file_viewer::cloud_only(path)).then(|| std::fs::read(path).ok()).flatten())
             .filter(|b| b.starts_with(b"%YAML"))
             .map(|b| Arc::new(parse(String::from_utf8_lossy(&b).into_owned())));
         self.files.insert(path.to_path_buf(), file.clone());
@@ -743,7 +755,7 @@ impl Build {
             return n;
         }
         let file = self.index.get(guid).cloned().filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("mat")));
-        let text = file.and_then(|p| std::fs::read_to_string(p).ok());
+        let text = file.and_then(|p| read_local(p).ok());
         let index = self.index.clone();
         self.out.soup.paints.paint(guid, |paints| Some(unity_paint(&text?, &index, paints)))
     }

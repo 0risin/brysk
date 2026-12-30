@@ -104,6 +104,9 @@ const MAX_BYTES: u64 = 250 * 1024 * 1024;
 const MAX_TRIS: usize = 3_000_000;
 
 pub fn load(path: &Path) -> Option<Mesh> {
+    if crate::file_viewer::cloud_only(path) {
+        return None;
+    }
     let ext = path.extension()?.to_str()?.to_ascii_lowercase();
     if matches!(ext.as_str(), "unity" | "prefab") {
         let built = crate::unity::load(path)?;
@@ -377,7 +380,10 @@ fn gltf_soup(path: &Path, soup: &mut Soup) -> Option<Info> {
         .map(|b| match b.source() {
             gltf::buffer::Source::Bin => blob.clone().unwrap_or_default(),
             // (a data: URI reads as a missing file and the model has no drawing)
-            gltf::buffer::Source::Uri(uri) => std::fs::read(dir.join(uri.replace("%20", " "))).unwrap_or_default(),
+            gltf::buffer::Source::Uri(uri) => {
+                    let file = dir.join(uri.replace("%20", " "));
+                    if crate::file_viewer::cloud_only(&file) { Vec::new() } else { std::fs::read(file).unwrap_or_default() }
+                },
         })
         .collect();
     let identity = [[1., 0., 0., 0.], [0., 1., 0., 0.], [0., 0., 1., 0.], [0., 0., 0., 1.]];

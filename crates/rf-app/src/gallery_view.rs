@@ -417,6 +417,10 @@ impl GalleryView {
                     base
                 }
             })
+            // (only in the cloud: a picture from the provider, nothing downloaded)
+            .when(it.entry.is_cloud_placeholder(), |d| {
+                d.child(div().absolute().top_1().right_1().p_0p5().rounded(px(4.)).bg(hsla(0., 0., 0., 0.6)).child(Icon::new(L::Cloud).size(px(14.)).text_color(gpui::white())))
+            })
             .when(named, |d| {
                 d.child(div().absolute().left_0().right_0().bottom_0().px_2().py_0p5().bg(hsla(0., 0., 0., 0.6)).text_xs().text_color(gpui::white()).overflow_hidden().whitespace_nowrap().text_ellipsis().child(it.entry.name.to_string()))
             })

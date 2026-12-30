@@ -60,6 +60,12 @@ fn rgba_to_bgra(img: &image::RgbaImage) -> Bgra {
     Bgra { width: w, height: h, data }
 }
 
+/// The file's contents are not on this Mac.
+fn is_cloud_only(path: &Path) -> bool {
+    const SF_DATALESS: u32 = 0x4000_0000;
+    std::fs::metadata(path).is_ok_and(|m| std::os::macos::fs::MetadataExt::st_flags(&m) & SF_DATALESS != 0)
+}
+
 /// Decodes a picture file to BGRA, or asks Quick Look / the Finder for a picture of it.
 ///
 /// May block (disk, Quick Look, AppKit): call it on a worker, never on the UI thread.
@@ -76,11 +82,22 @@ fn get_image_while(path: &Path, size: u32, kind: Kind, cancel: &dyn Fn() -> bool
         }
         return icon_for(path, size);
     }
+    // A cloud-only file (OneDrive, iCloud, Google Drive): reading it would download all of it.
+    // Quick Look gets the provider's own thumbnail without that; nothing else may open the file.
+    if is_cloud_only(path) {
+        if kind == Kind::Thumbnail
+            && !cancel()
+            && let Ok(t) = quick_look(path, size, true, cancel)
+        {
+            return Ok(t);
+        }
+        return icon_for(path, size);
+    }
     // Thumbnails: Quick Look has providers for video, PDF, Office, HEIC/RAW and the rest, and
     // draws them the way the Finder does. Icons: the picture of the type is enough.
     if kind == Kind::Thumbnail
         && !cancel()
-        && let Ok(t) = quick_look(path, size, cancel)
+        && let Ok(t) = quick_look(path, size, false, cancel)
     {
         return Ok(t);
     }
@@ -220,7 +237,7 @@ pub(crate) fn cg_image_to_bgra_exact(ptr: *mut c_void, width: u32, height: u32) 
 /// The completion handler runs on a Quick Look worker; the pixels are taken from its `CGImage`
 /// there. Nothing is sent to the main queue (which would make the UI thread do the work, and a
 /// busy UI thread would then time the request out).
-fn quick_look(path: &Path, size: u32, cancel: &dyn Fn() -> bool) -> anyhow::Result<Bgra> {
+fn quick_look(path: &Path, size: u32, cloud_only: bool, cancel: &dyn Fn() -> bool) -> anyhow::Result<Bgra> {
     use block2::RcBlock;
     use objc2::AnyThread;
     use objc2::rc::Retained;
@@ -241,7 +258,12 @@ fn quick_look(path: &Path, size: u32, cancel: &dyn Fn() -> bool) -> anyhow::Resu
                 &url,
                 objc2_foundation::NSSize::new(points, points),
                 1.0,
-                QLThumbnailGenerationRequestRepresentationTypes::All,
+                // (cloud-only: a picture of the contents or nothing, not the type's icon)
+                if cloud_only {
+                    QLThumbnailGenerationRequestRepresentationTypes::Thumbnail | QLThumbnailGenerationRequestRepresentationTypes::LowQualityThumbnail
+                } else {
+                    QLThumbnailGenerationRequestRepresentationTypes::All
+                },
             )
         }
     });

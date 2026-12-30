@@ -71,7 +71,8 @@ pub fn category_for_ext(ext: &str) -> Category {
 
 /// Files the shell can render a content thumbnail for.
 pub fn has_thumbnail(e: &Entry) -> bool {
-    if e.is_dir() || e.is_cloud_placeholder() {
+    // (macOS asks the cloud provider for a cloud-only file's thumbnail without downloading it)
+    if e.is_dir() || (e.is_cloud_placeholder() && !cfg!(target_os = "macos")) {
         return false;
     }
     matches!(category(e), Category::Image | Category::Video | Category::Pdf)

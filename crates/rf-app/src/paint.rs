@@ -40,6 +40,9 @@ impl Texture {
         if std::fs::metadata(path).ok()?.len() > 200 * 1024 * 1024 {
             return None;
         }
+        if crate::file_viewer::cloud_only(path) {
+            return None;
+        }
         let data = std::fs::read(path).ok()?;
         if let Some(t) = Self::read(&data, Some(path)) {
             return Some(t);

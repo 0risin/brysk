@@ -88,13 +88,23 @@ fn is_unity(path: &Path) -> bool {
     matches!(&*extension(path), "unity" | "prefab")
 }
 
+/// Whether the file's contents are only in the cloud: nothing may open it for a preview.
+pub(crate) fn cloud_only(path: &Path) -> bool {
+    std::fs::metadata(path).is_ok_and(|m| dataless(&m))
+}
+
 /// A cloud placeholder: reading it would download it.
 fn dataless(m: &std::fs::Metadata) -> bool {
     #[cfg(target_os = "macos")]
     {
         std::os::macos::fs::MetadataExt::st_flags(m) & 0x4000_0000 != 0
     }
-    #[cfg(not(target_os = "macos"))]
+    // (OFFLINE, RECALL_ON_OPEN, RECALL_ON_DATA_ACCESS: OneDrive's "online-only")
+    #[cfg(windows)]
+    {
+        std::os::windows::fs::MetadataExt::file_attributes(m) & (0x1000 | 0x4_0000 | 0x40_0000) != 0
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         let _ = m;
         false
