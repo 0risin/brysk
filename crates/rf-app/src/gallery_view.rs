@@ -1,4 +1,4 @@
-//! Canvas page (Location::Gallery): every picture and video under a folder and its subfolders on
+//! Canvas page (Location::Gallery): every media, code, document and asset file under a folder and its subfolders on
 //! one scrolling canvas, to look through for ideas. The walk, order and placing are `gallery`.
 
 use std::path::{Path, PathBuf};
@@ -54,7 +54,7 @@ const PAD: f32 = 12.;
 /// Room for the thumbnails of a screenful at any tile size.
 const CACHE_FLOOR: usize = 256 * 1024 * 1024;
 /// The kinds last chosen, kept for the next canvas while the app runs.
-static KINDS: AtomicU8 = AtomicU8::new(gallery::LOOKED_AT);
+static KINDS: AtomicU8 = AtomicU8::new(gallery::EVERYTHING);
 
 pub enum GalleryEvent {
     /// The selected item changed (Space and the preview pane follow it).
@@ -367,6 +367,8 @@ impl GalleryView {
         let picture = match it.kind {
             Kind::Model if models::can_draw(&it.entry.ext) && !it.entry.is_cloud_placeholder() => video_tiles::drawing(self, &path, cx),
             Kind::Audio | Kind::Code => None,
+            // (a text asset shows its first lines, not the system's blank page)
+            Kind::Asset if it.snippet.is_some() => None,
             _ => self.images.update(cx, |c, cx| c.thumbnail(&it.dir, &it.entry, px_size, cx)),
         };
         let selected = self.selected == Some(at);
@@ -474,6 +476,7 @@ impl GalleryView {
             .child(kind("canvas-audio", tx("Ses", "Audio"), Kind::Audio, cx))
             .child(kind("canvas-code", tx("Kod", "Code"), Kind::Code, cx))
             .child(kind("canvas-docs", tx("Belgeler", "Docs"), Kind::Doc, cx))
+            .child(kind("canvas-assets", tx("Varlıklar", "Assets"), Kind::Asset, cx))
             .when_some(self.only.as_ref(), |d, only| {
                 let name = only.file_name().map_or_else(|| only.to_string_lossy().into_owned(), |n| n.to_string_lossy().into_owned());
                 d.child(button("canvas-only", format!("{name}  ✕"), true).on_click(cx.listener(|v, _, _, cx| {
@@ -634,7 +637,7 @@ impl Render for GalleryView {
         .size_full();
 
         let empty = self.shown.is_empty().then(|| {
-            let text = if self.scan.is_some() { tx("Resimler aranıyor…", "Looking for pictures…") } else { tx("Burada resim yok", "No pictures here") };
+            let text = if self.scan.is_some() { tx("Dosyalar aranıyor…", "Looking for files…") } else { tx("Burada gösterilecek dosya yok", "Nothing to show here") };
             div().absolute().size_full().flex().items_center().justify_center().text_color(p.text_tertiary).child(text)
         });
         let enlarged = self.render_enlarged(&p, window, cx);

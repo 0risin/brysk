@@ -46,10 +46,10 @@ pub fn language(path: &Path) -> Option<&'static str> {
         "html" | "htm" | "vue" | "svelte" => "html",
         "xml" | "uxml" | "plist" | "svgz" | "csproj" => "xml",
         "css" | "scss" | "uss" => "css",
-        "json" | "jsonc" | "asmdef" | "asmref" => "json",
-        "yaml" | "yml" | "unity" | "prefab" | "asset" | "meta" | "mat" | "anim" | "controller" => "yaml",
+        "json" | "jsonc" | "asmdef" | "asmref" | "shadergraph" | "shadersubgraph" | "inputactions" => "json",
+        "yaml" | "yml" | "unity" | "prefab" | "asset" | "meta" | "mat" | "anim" | "controller" | "overridecontroller" | "vfx" | "physicmaterial" | "physicsmaterial2d" | "mixer" | "playable" | "signal" | "rendertexture" | "cubemap" | "terrainlayer" | "spriteatlas" | "lighting" | "preset" => "yaml",
         "toml" => "toml",
-        "txt" | "log" | "ini" | "cfg" | "lock" | "srt" | "vtt" | "nfo" | "bat" | "cmd" | "dart" | "zig" => "text",
+        "txt" | "log" | "ini" | "cfg" | "lock" | "srt" | "vtt" | "nfo" | "bat" | "cmd" | "dart" | "zig" | "tres" | "tscn" => "text",
         _ => return None,
     })
 }

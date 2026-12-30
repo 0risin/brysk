@@ -1,4 +1,4 @@
-//! What the canvas page shows: the walk for pictures and videos under a folder, their order and
+//! What the canvas page shows: the walk for media, code, documents and assets under a folder, their order and
 //! their places on the canvas. No drawing here (that is `gallery_view`), so all of it is tested.
 
 use std::collections::VecDeque;
@@ -42,6 +42,8 @@ pub enum Kind {
     Audio,
     Code,
     Doc,
+    /// Game and design files that are none of the above (materials, animations, fonts...).
+    Asset,
 }
 
 impl Kind {
@@ -50,8 +52,8 @@ impl Kind {
     }
 }
 
-/// What the canvas shows to begin with: the things one looks at.
-pub const LOOKED_AT: u8 = Kind::Image.bit() | Kind::Video.bit() | Kind::Model.bit();
+/// What the canvas shows to begin with.
+pub const EVERYTHING: u8 = u8::MAX;
 
 pub fn kind_of(e: &Entry) -> Option<Kind> {
     if e.is_dir() {
@@ -60,6 +62,20 @@ pub fn kind_of(e: &Entry) -> Option<Kind> {
     let ext = e.ext.to_ascii_lowercase();
     if matches!(&*ext, "fbx" | "obj" | "glb" | "gltf" | "stl" | "blend" | "usdz" | "dae" | "3mf" | "prefab" | "unity") {
         return Some(Kind::Model);
+    }
+    if matches!(
+        &*ext,
+        "mat" | "asset" | "anim" | "controller" | "overridecontroller" | "shadergraph" | "shadersubgraph" | "vfx" | "physicmaterial"
+            | "physicsmaterial2d" | "mixer" | "playable" | "signal" | "rendertexture" | "cubemap" | "terrainlayer" | "spriteatlas"
+            | "lighting" | "preset" | "inputactions" | "unitypackage" | "uasset" | "umap" | "tres" | "tscn" | "ttf" | "otf" | "ase"
+            | "aseprite" | "kra" | "xcf" | "ai" | "tga" | "hdr" | "dds" | "ma" | "mb" | "max" | "c4d" | "ztl" | "spp" | "sbs" | "sbsar"
+    ) {
+        // (pictures the canvas cannot name by category are still pictures)
+        return Some(if matches!(&*ext, "tga" | "hdr" | "dds") { Kind::Image } else { Kind::Asset });
+    }
+    // TypeScript far more often than a video stream
+    if ext == "ts" {
+        return Some(Kind::Code);
     }
     Some(match icons::category_for_ext(&ext) {
         Category::Image => Kind::Image,
@@ -125,10 +141,10 @@ pub fn walk(root: &Path, probe: bool, cancel: &AtomicBool, found: &mut dyn FnMut
                 let ratio = match kind {
                     Kind::Image | Kind::Video if local => ratio_of(&dir.join(&*e.name)),
                     Kind::Audio => 1.8,
-                    Kind::Code | Kind::Doc => 0.8,
+                    Kind::Code | Kind::Doc | Kind::Asset => 0.8,
                     _ => 1.,
                 };
-                let snippet = if local && (kind == Kind::Code || matches!(&*e.ext.to_ascii_lowercase(), "csv" | "tsv")) { snippet_of(&dir.join(&*e.name)) } else { None };
+                let snippet = if local && (matches!(kind, Kind::Code | Kind::Asset) || matches!(&*e.ext.to_ascii_lowercase(), "csv" | "tsv")) { snippet_of(&dir.join(&*e.name)) } else { None };
                 media.push(Item { dir: shared.clone(), entry: e, ratio, kind, snippet });
             }
             if cancel.load(Ordering::Relaxed) {
@@ -270,33 +286,34 @@ pub fn neighbour(tiles: &[Tile], from: usize, dx: i32, dy: i32) -> Option<usize>
 
 #[cfg(test)]
 mod tests {
-    use super::{Kind, LOOKED_AT, Order, arrange, masonry, neighbour, walk};
+    use super::{EVERYTHING, Kind, Order, arrange, masonry, neighbour, walk};
     use std::sync::atomic::AtomicBool;
 
     #[test]
     fn walks_subfolders_and_leaves_out_what_is_not_a_picture_of_ones_own() {
         let root = std::env::temp_dir().join(format!("brysk-canvas-{}", std::process::id()));
-        for d in ["b/deep", "node_modules", ".hidden", "Some.app/Contents"] {
+        for d in ["b/deep/er/still", "node_modules", ".hidden", "Some.app/Contents"] {
             std::fs::create_dir_all(root.join(d)).unwrap();
         }
-        for f in ["z.png", "a10.jpg", "a2.jpg", "notes.txt", ".secret.png", "b/c.mov", "b/deep/d.webp", "node_modules/n.png", ".hidden/h.png", "Some.app/Contents/i.png"] {
+        for f in ["z.png", "a10.jpg", "a2.jpg", "notes.txt", ".secret.png", "b/c.mov", "b/deep/d.webp", "b/deep/er/still/m.mat", "node_modules/n.png", ".hidden/h.png", "Some.app/Contents/i.png"] {
             std::fs::write(root.join(f), b"not really").unwrap();
         }
         let mut items = Vec::new();
         walk(&root, true, &AtomicBool::new(false), &mut |b| items.extend(b));
         let names: Vec<&str> = items.iter().map(|i| &*i.entry.name).collect();
-        assert_eq!(names, ["a2.jpg", "a10.jpg", "notes.txt", "z.png", "c.mov", "d.webp"]);
+        assert_eq!(names, ["a2.jpg", "a10.jpg", "notes.txt", "z.png", "c.mov", "d.webp", "m.mat"]);
+        assert_eq!(items[6].kind, Kind::Asset);
         assert_eq!(items[2].snippet.as_deref(), Some("not really"));
-        assert!(items.iter().filter(|i| i.kind != Kind::Code).all(|i| i.ratio == 1.), "an unreadable header is a square");
+        assert!(items.iter().filter(|i| !matches!(i.kind, Kind::Code | Kind::Asset)).all(|i| i.ratio == 1.), "an unreadable header is a square");
 
-        assert_eq!(arrange(&items, Order::Folder, 0, None, LOOKED_AT), [0, 1, 3, 4, 5], "text is off to begin with");
+        assert_eq!(arrange(&items, Order::Folder, 0, None, EVERYTHING), [0, 1, 2, 3, 4, 5, 6], "every kind is on to begin with");
         assert_eq!(arrange(&items, Order::Folder, 0, None, Kind::Video.bit()), [4], "videos only");
-        assert_eq!(arrange(&items, Order::Folder, 0, Some(&root.join("b")), LOOKED_AT), [4], "one folder, not its children");
+        assert_eq!(arrange(&items, Order::Folder, 0, Some(&root.join("b")), EVERYTHING), [4], "one folder, not its children");
         let shuffled = arrange(&items, Order::Random, 7, None, u8::MAX);
         assert_eq!(shuffled, arrange(&items, Order::Random, 7, None, u8::MAX), "the same seed holds the order");
         let mut all = shuffled.clone();
         all.sort();
-        assert_eq!(all, [0, 1, 2, 3, 4, 5]);
+        assert_eq!(all, [0, 1, 2, 3, 4, 5, 6]);
 
         let mut none = 0;
         walk(&root, false, &AtomicBool::new(true), &mut |b| none += b.len());
